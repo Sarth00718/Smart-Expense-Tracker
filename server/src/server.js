@@ -34,6 +34,7 @@ import { securityHeaders, sanitizeInput } from './middleware/security.js'
 validateEnv()
 
 const app = express()
+app.set('trust proxy', 1)
 app.disable('x-powered-by')
 app.use((req, res, next) => {
   req.id = randomUUID()
