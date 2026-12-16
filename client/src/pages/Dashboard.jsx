@@ -281,10 +281,16 @@ export default function Dashboard() {
                 <Route
                   path="receipt"
                   element={
-                    <section className="card">
+                    <section className="card stack">
                       <h1>Scan receipt</h1>
-                      <p>Choose a receipt, review the extracted details and confirm the expense.</p>
-                      <button className="btn primary" onClick={() => open('expense', {}, 'scan')}>
+                      <p style={{ margin: 0 }}>
+                        Choose a receipt, review the extracted details and confirm the expense.
+                      </p>
+                      <button
+                        className="btn primary"
+                        style={{ justifySelf: 'start', marginTop: 6 }}
+                        onClick={() => open('expense', {}, 'scan')}
+                      >
                         <ScanLine />
                         Choose receipt
                       </button>
