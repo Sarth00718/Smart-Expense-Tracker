@@ -1,51 +1,18 @@
-import { AppError } from '../utils/errors.js';
-import { config } from '../config/env.js';
-
-/**
- * Centralized error handler middleware.
- * Maps Mongoose and JWT errors to user-friendly responses.
- */
-const errorHandler = (err, req, res, next) => {
-  let error = { ...err };
-  error.message = err.message;
-  error.statusCode = err.statusCode || 500;
-
-  if (config.nodeEnv === 'development') {
-    console.error('Error:', err);
+export default function errorHandler(err, req, res, next) {
+  if (res.headersSent) return next(err)
+  let status = err.statusCode || err.status || 500
+  let message = err.isOperational ? err.message : 'Request could not be completed'
+  if (err.name === 'CastError' || err.errors || err.type === 'entity.parse.failed') {
+    status = 400
+    message = 'Invalid fields. Check the submitted values.'
   }
-
-  // Mongoose bad ObjectId
-  if (err.name === 'CastError') {
-    error = new AppError('Resource not found', 404);
+  if (err.code === 11000 || err.name === 'VersionError') {
+    status = 409
+    message = 'Duplicate or outdated record. Refresh and try again.'
   }
-
-  // Mongoose duplicate key
-  if (err.code === 11000) {
-    const field = Object.keys(err.keyValue)[0];
-    error = new AppError(`${field} already exists`, 409);
+  if (status >= 500) {
+    message = 'Service temporarily unavailable'
+    console.error({ requestId: req.id, status })
   }
-
-  // Mongoose validation error
-  if (err.name === 'ValidationError') {
-    const message = Object.values(err.errors)
-      .map((val) => val.message)
-      .join(', ');
-    error = new AppError(message, 400);
-  }
-
-  // JWT errors
-  if (err.name === 'JsonWebTokenError') {
-    error = new AppError('Invalid token', 401);
-  }
-  if (err.name === 'TokenExpiredError') {
-    error = new AppError('Token expired', 401);
-  }
-
-  res.status(error.statusCode || 500).json({
-    success: false,
-    error: error.message || 'Server Error',
-    ...(config.nodeEnv === 'development' && { stack: err.stack }),
-  });
-};
-
-export default errorHandler;
+  res.status(status).json({ success: false, error: message, requestId: req.id })
+}

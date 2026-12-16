@@ -1,158 +1,80 @@
-import { createContext, useState, useContext, useEffect, useMemo, useCallback, useRef } from 'react'
-import { authService } from '../services/authService'
-import { firebaseAuth } from '../config/firebase'
-
-const AuthContext = createContext()
-
-export const useAuth = () => {
-  const context = useContext(AuthContext)
-  if (!context) {
-    throw new Error('useAuth must be used within AuthProvider')
+import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import api, { clearSession } from '../services/api'
+import toast from 'react-hot-toast'
+const Auth = createContext(null)
+export const useAuth = () => useContext(Auth)
+export const googleReady =
+  !!import.meta.env.VITE_FIREBASE_API_KEY && !!import.meta.env.VITE_FIREBASE_PROJECT_ID
+function stored() {
+  try {
+    return localStorage.token ? JSON.parse(localStorage.user) : null
+  } catch {
+    return null
   }
-  return context
 }
-
-export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const unsubscribeRef = useRef(null)
-
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(stored)
+  const save = useCallback((profile) => {
+    localStorage.user = JSON.stringify(profile)
+    setUser(profile)
+  }, [])
+  const accept = useCallback(
+    (result, method) => {
+      localStorage.token = result.data.data.token
+      localStorage.authMethod = method
+      save(result.data.data.user)
+    },
+    [save],
+  )
+  const provider = useCallback(
+    async (redirect = false) => {
+      const { firebaseAuth } = await import('../config/firebase')
+      const result = redirect
+        ? await firebaseAuth.handleRedirectResult()
+        : await firebaseAuth.loginWithGoogle()
+      if (result) accept(await api.post('/auth/firebase-sync', { idToken: result.token }), 'firebase')
+    },
+    [accept],
+  )
   useEffect(() => {
-    const initializeAuth = async () => {
-      try {
-        // Check localStorage first (synchronous — fastest path)
-        const storedUser = authService.getCurrentUser()
-        const authMethod = authService.getAuthMethod()
-        const storedToken = localStorage.getItem('token')
-
-        if (storedUser && storedToken) {
-          setUser(storedUser)
-          setLoading(false)
-
-          // Only set up Firebase listener if this user actually uses Firebase
-          if (authMethod === 'firebase') {
-            unsubscribeRef.current = setupFirebaseListener()
-          }
-          return
-        }
-
-        // No stored session — show login immediately
-        setLoading(false)
-
-        // Only bother with Firebase redirect result if the auth method was Firebase
-        // This prevents a ~1-2s delay on every page load for non-Firebase users
-        if (authMethod === 'firebase') {
-          firebaseAuth.handleRedirectResult()
-            .then(result => {
-              if (result) {
-                localStorage.setItem('token', result.token)
-                localStorage.setItem('user', JSON.stringify(result.user))
-                localStorage.setItem('authMethod', 'firebase')
-                setUser(result.user)
-              }
-              unsubscribeRef.current = setupFirebaseListener()
-            })
-            .catch(() => {
-              unsubscribeRef.current = setupFirebaseListener()
-            })
-        }
-        // For backend/null auth methods, no Firebase setup needed
-      } catch (error) {
-        console.error('Auth initialization error:', error)
-        setLoading(false)
-      }
-    }
-
-    const setupFirebaseListener = () => {
-      // Guard: don't set up duplicate listeners
-      if (unsubscribeRef.current) return unsubscribeRef.current
-
-      return firebaseAuth.onAuthStateChanged(async (firebaseUser) => {
-        if (firebaseUser) {
-          try {
-            const token = await firebaseUser.getIdToken()
-            const userData = {
-              uid: firebaseUser.uid,
-              email: firebaseUser.email,
-              fullName: firebaseUser.displayName,
-              picture: firebaseUser.photoURL,
-              emailVerified: firebaseUser.emailVerified
-            }
-            localStorage.setItem('token', token)
-            localStorage.setItem('user', JSON.stringify(userData))
-            localStorage.setItem('authMethod', 'firebase')
-            setUser(userData)
-          } catch (error) {
-            console.error('Firebase token refresh error:', error)
-          }
-        } else {
-          const currentMethod = localStorage.getItem('authMethod')
-          if (currentMethod === 'firebase') {
-            localStorage.removeItem('token')
-            localStorage.removeItem('user')
-            localStorage.removeItem('authMethod')
-            setUser(null)
-          }
-        }
-      })
-    }
-
-    initializeAuth()
-
-    // Listen for 401 unauthorized events dispatched by api.js interceptor
-    const handleUnauthorized = () => {
+    function leave(e) {
       setUser(null)
+      toast.dismiss()
+      if (e.detail) toast.error('Session expired. Please sign in again.')
     }
-    window.addEventListener('auth:unauthorized', handleUnauthorized)
-
+    function other(e) {
+      if (!e.key || e.key === 'token' || e.key === 'user') setUser(stored())
+    }
+    window.addEventListener('auth:unauthorized', leave)
+    window.addEventListener('storage', other)
+    if (!stored() && googleReady && sessionStorage.google) {
+      delete sessionStorage.google
+      provider(true).catch(() => toast.error('Google sign-in could not be verified'))
+    }
     return () => {
-      if (unsubscribeRef.current) {
-        unsubscribeRef.current()
-        unsubscribeRef.current = null
-      }
-      window.removeEventListener('auth:unauthorized', handleUnauthorized)
+      window.removeEventListener('auth:unauthorized', leave)
+      window.removeEventListener('storage', other)
     }
-  }, [])
-
-  const login = useCallback(async (email, password) => {
-    const data = await authService.login(email, password)
-    setUser(data.user)
-    return data
-  }, [])
-
-  const register = useCallback(async (email, password, fullName) => {
-    const data = await authService.register(email, password, fullName)
-    setUser(data.user)
-    return data
-  }, [])
-
-  const loginWithGoogle = useCallback(async () => {
-    const data = await authService.loginWithGoogle()
-    if (data) {
-      setUser(data.user)
+  }, [provider])
+  async function login(path, data) {
+    if (path === 'firebase') {
+      const { firebaseAuth } = await import('../config/firebase')
+      const result = await firebaseAuth.login(data.email, data.password)
+      return accept(await api.post('/auth/firebase-sync', { idToken: result.token }), 'firebase')
     }
-    return data
-  }, [])
-
-  const logout = useCallback(async () => {
-    // Clean up Firebase listener before logout
-    if (unsubscribeRef.current) {
-      unsubscribeRef.current()
-      unsubscribeRef.current = null
+    if (path === 'google') {
+      sessionStorage.google = '1'
+      return provider()
     }
-    await authService.logout()
-    setUser(null)
-  }, [])
-
-  const value = useMemo(() => ({
-    user,
-    loading,
-    login,
-    register,
-    loginWithGoogle,
-    logout,
-    setUser
-  }), [user, loading, login, register, loginWithGoogle, logout])
-
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+    accept(await api.post('/auth/' + path, data), 'backend')
+  }
+  function logout() {
+    const providerSession = localStorage.authMethod === 'firebase'
+    clearSession()
+    if (providerSession)
+      import('../config/firebase')
+        .then((m) => m.firebaseAuth.logout())
+        .catch(() => toast.error('Sign out of Google on this device too'))
+  }
+  return <Auth.Provider value={{ user, save, login, logout }}>{children}</Auth.Provider>
 }

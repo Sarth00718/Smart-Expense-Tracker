@@ -1,4 +1,4 @@
-import mongoose from 'mongoose';
+import mongoose from 'mongoose'
 
 const achievementSchema = new mongoose.Schema(
   {
@@ -29,9 +29,9 @@ const achievementSchema = new mongoose.Schema(
     },
     earnedAt: { type: Date, default: Date.now },
   },
-  { timestamps: true }
-);
+  { timestamps: true },
+)
 
-achievementSchema.index({ userId: 1, badgeName: 1 }, { unique: true });
+achievementSchema.index({ userId: 1, badgeName: 1 }, { unique: true })
 
-export default mongoose.model('Achievement', achievementSchema);
+export default mongoose.model('Achievement', achievementSchema)

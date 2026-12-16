@@ -1,13 +1,15 @@
-import express from 'express';
-const router = express.Router();
-import auth from '../middleware/auth.js';
-import { apiLimiter } from '../middleware/rateLimiter.js';
-import User from '../models/User.js';
-import Expense from '../models/Expense.js';
-import Budget from '../models/Budget.js';
-import Goal from '../models/Goal.js';
+import Schedule from '../models/Schedule.js'
+import authService from '../services/authService.js'
+import express from 'express'
+const router = express.Router()
+import auth from '../middleware/auth.js'
+import { apiLimiter } from '../middleware/rateLimiter.js'
+import User from '../models/User.js'
+import Expense from '../models/Expense.js'
+import Budget from '../models/Budget.js'
+import Goal from '../models/Goal.js'
 
-router.use(apiLimiter);
+router.use(apiLimiter)
 
 /**
  * GET /api/users/profile/stats
@@ -15,23 +17,21 @@ router.use(apiLimiter);
  */
 router.get('/profile/stats', auth, async (req, res) => {
   try {
-
     const [expenseCount, budgetCount, goalCount] = await Promise.all([
       Expense.countDocuments({ userId: req.userId }),
       Budget.countDocuments({ userId: req.userId }),
-      Goal.countDocuments({ userId: req.userId })
-    ]);
+      Goal.countDocuments({ userId: req.userId }),
+    ])
 
     res.json({
       expenses: expenseCount,
       budgets: budgetCount,
-      goals: goalCount
-    });
+      goals: goalCount,
+    })
   } catch (error) {
-    console.error('Get profile stats error:', error);
-    res.status(500).json({ error: 'Failed to get profile stats' });
+    res.status(500).json({ error: 'Failed to get profile stats' })
   }
-});
+})
 
 /**
  * PUT /api/users/profile
@@ -39,45 +39,53 @@ router.get('/profile/stats', auth, async (req, res) => {
  */
 router.put('/profile', auth, async (req, res) => {
   try {
-    const { fullName, email, picture } = req.body;
+    const { fullName, email, picture } = req.body
 
     // Validation
-    if (!fullName || !fullName.trim()) {
-      return res.status(400).json({ error: 'Full name is required' });
+    if (typeof fullName !== 'string' || fullName.length > 80 || !fullName.trim()) {
+      return res.status(400).json({ error: 'Full name is required' })
     }
 
-    if (!email || !email.trim()) {
-      return res.status(400).json({ error: 'Email is required' });
+    if (typeof email !== 'string' || email.length > 254 || !email.trim()) {
+      return res.status(400).json({ error: 'Email is required' })
     }
 
     // Email validation
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     if (!emailRegex.test(email)) {
-      return res.status(400).json({ error: 'Invalid email format' });
+      return res.status(400).json({ error: 'Invalid email format' })
     }
 
-    const user = await User.findById(req.userId);
+    const user = await User.findById(req.userId)
 
     if (!user) {
-      return res.status(404).json({ error: 'User not found' });
+      return res.status(404).json({ error: 'User not found' })
     }
 
     // Check if email is being changed and if it's already taken
     if (email.toLowerCase() !== user.email.toLowerCase()) {
-      const existingUser = await User.findOne({ email: email.toLowerCase() });
+      if (user.firebaseUid)
+        return res.status(400).json({ error: 'Manage your email with the sign-in provider' })
+      const existingUser = await User.findOne({ email: email.toLowerCase() })
       if (existingUser) {
-        return res.status(400).json({ error: 'Email already in use' });
+        return res.status(400).json({ error: 'Email already in use' })
       }
-      user.email = email.toLowerCase();
+      user.email = email.toLowerCase()
     }
 
     // Update user fields
-    user.fullName = fullName.trim();
+    user.fullName = fullName.trim()
     if (picture !== undefined) {
-      user.picture = picture;
+      if (
+        typeof picture !== 'string' ||
+        picture.length > 1500 ||
+        (picture && !picture.startsWith('https://'))
+      )
+        return res.status(400).json({ error: 'Invalid picture URL' })
+      user.picture = picture
     }
 
-    await user.save({ validateBeforeSave: false });
+    await user.save({ validateBeforeSave: false })
 
     res.json({
       user: {
@@ -86,15 +94,14 @@ router.put('/profile', auth, async (req, res) => {
         fullName: user.fullName,
         picture: user.picture,
         createdAt: user.createdAt,
-        lastLogin: user.lastLogin
+        lastLogin: user.lastLogin,
       },
-      message: 'Profile updated successfully'
-    });
+      message: 'Profile updated successfully',
+    })
   } catch (error) {
-    console.error('Update profile error:', error);
-    res.status(500).json({ error: 'Failed to update profile' });
+    res.status(500).json({ error: 'Failed to update profile' })
   }
-});
+})
 
 /**
  * GET /api/users/preferences
@@ -102,18 +109,17 @@ router.put('/profile', auth, async (req, res) => {
  */
 router.get('/preferences', auth, async (req, res) => {
   try {
-    const user = await User.findById(req.userId).select('preferences');
-    
+    const user = await User.findById(req.userId).select('preferences')
+
     res.json({
       preferences: user.preferences || {
-        colorScheme: 'blue'
-      }
-    });
+        colorScheme: 'blue',
+      },
+    })
   } catch (error) {
-    console.error('Get preferences error:', error);
-    res.status(500).json({ error: 'Failed to get preferences' });
+    res.status(500).json({ error: 'Failed to get preferences' })
   }
-});
+})
 
 /**
  * PATCH /api/users/preferences
@@ -121,38 +127,37 @@ router.get('/preferences', auth, async (req, res) => {
  */
 router.patch('/preferences', auth, async (req, res) => {
   try {
-    const { colorScheme } = req.body;
+    const { colorScheme } = req.body
 
-    const user = await User.findById(req.userId);
+    const user = await User.findById(req.userId)
 
     if (!user) {
-      return res.status(404).json({ error: 'User not found' });
+      return res.status(404).json({ error: 'User not found' })
     }
 
     // Initialize preferences if not exists
     if (!user.preferences) {
-      user.preferences = {};
+      user.preferences = {}
     }
 
     // Update preferences
     if (colorScheme) {
       if (!['blue', 'green', 'purple', 'orange', 'pink'].includes(colorScheme)) {
-        return res.status(400).json({ error: 'Invalid color scheme value' });
+        return res.status(400).json({ error: 'Invalid color scheme value' })
       }
-      user.preferences.colorScheme = colorScheme;
+      user.preferences.colorScheme = colorScheme
     }
 
-    await user.save();
+    await user.save()
 
     res.json({
       preferences: user.preferences,
-      message: 'Preferences updated successfully'
-    });
+      message: 'Preferences updated successfully',
+    })
   } catch (error) {
-    console.error('Update preferences error:', error);
-    res.status(500).json({ error: 'Failed to update preferences' });
+    res.status(500).json({ error: 'Failed to update preferences' })
   }
-});
+})
 
 /**
  * GET /api/users/categories
@@ -160,18 +165,17 @@ router.patch('/preferences', auth, async (req, res) => {
  */
 router.get('/categories', auth, async (req, res) => {
   try {
-    const user = await User.findById(req.userId).select('categories');
+    const user = await User.findById(req.userId).select('categories')
     if (!user) {
-      return res.status(404).json({ error: 'User not found' });
+      return res.status(404).json({ error: 'User not found' })
     }
     res.json({
-      categories: user.categories
-    });
+      categories: user.categories,
+    })
   } catch (error) {
-    console.error('Get categories error:', error);
-    res.status(500).json({ error: 'Failed to get categories' });
+    res.status(500).json({ error: 'Failed to get categories' })
   }
-});
+})
 
 /**
  * PUT /api/users/categories
@@ -179,27 +183,57 @@ router.get('/categories', auth, async (req, res) => {
  */
 router.put('/categories', auth, async (req, res) => {
   try {
-    const { expense, income } = req.body;
-    const user = await User.findById(req.userId);
+    const { expense, income } = req.body
+    const user = await User.findById(req.userId)
 
     if (!user) {
-      return res.status(404).json({ error: 'User not found' });
+      return res.status(404).json({ error: 'User not found' })
     }
 
-    if (expense) user.categories.expense = expense;
-    if (income) user.categories.income = income;
+    for (const a of [expense, income]) {
+      if (!a) continue
+      if (!Array.isArray(a) || !a.length || a.length > 100)
+        return res.status(400).json({ error: 'Choose 1–100 categories' })
+      const names = new Set()
+      for (const c of a) {
+        if (typeof c?.value !== 'string') return res.status(400).json({ error: 'Invalid category' })
+        c.value = c.value.trim().normalize('NFC')
+        if (
+          !c.value ||
+          c.value.length > 64 ||
+          names.has(c.value.toLowerCase()) ||
+          ['__proto__', 'constructor', 'prototype'].includes(c.value.toLowerCase())
+        )
+          return res.status(400).json({ error: 'Invalid or duplicate category' })
+        names.add(c.value.toLowerCase())
+        c.label = String(c.label || c.value).slice(0, 90)
+      }
+    }
+    const active = await Schedule.find({ userId: req.userId, status: { $ne: 'stopped' } })
+      .select('kind template')
+      .lean()
+    if (
+      active.some((s) => {
+        const list = s.kind === 'expense' ? expense : income
+        return list && !list.some((c) => c.value === (s.template.category || s.template.source))
+      })
+    )
+      return res
+        .status(409)
+        .json({ error: 'Stop the related recurring schedule before archiving this category.' })
+    if (expense) user.categories.expense = expense
+    if (income) user.categories.income = income
 
-    await user.save();
+    await user.save()
 
     res.json({
       categories: user.categories,
-      message: 'Categories updated successfully'
-    });
+      message: 'Categories updated successfully',
+    })
   } catch (error) {
-    console.error('Update categories error:', error);
-    res.status(500).json({ error: 'Failed to update categories' });
+    res.status(500).json({ error: 'Failed to update categories' })
   }
-});
+})
 
 /**
  * PUT /api/users/change-password
@@ -207,101 +241,57 @@ router.put('/categories', auth, async (req, res) => {
  */
 router.put('/change-password', auth, async (req, res) => {
   try {
-    const { currentPassword, newPassword } = req.body;
+    const { currentPassword, newPassword } = req.body
 
     // Validation
     if (!currentPassword || !newPassword) {
-      return res.status(400).json({ error: 'Current password and new password are required' });
+      return res.status(400).json({ error: 'Current password and new password are required' })
     }
 
-    if (newPassword.length < 6) {
-      return res.status(400).json({ error: 'New password must be at least 6 characters' });
+    try {
+      authService.validatePassword(newPassword)
+    } catch {
+      return res.status(400).json({ error: 'Use 8+ characters with mixed case, a number and a symbol' })
+    }
+    if (typeof newPassword !== 'string' || Buffer.byteLength(newPassword) > 72) {
+      return res.status(400).json({ error: 'Password must be at most 72 bytes' })
     }
 
     // Must explicitly select password since it's excluded by default
-    const user = await User.findById(req.userId).select('+password');
+    const user = await User.findById(req.userId).select('+password')
 
     if (!user) {
-      return res.status(404).json({ error: 'User not found' });
+      return res.status(404).json({ error: 'User not found' })
     }
 
     // Check if user has a password (not OAuth-only user)
     if (!user.password) {
-      return res.status(400).json({ error: 'Cannot change password for OAuth-only accounts' });
+      return res.status(400).json({ error: 'Cannot change password for OAuth-only accounts' })
     }
 
     // Verify current password
-    const isMatch = await user.comparePassword(currentPassword);
+    const isMatch = await user.comparePassword(currentPassword)
     if (!isMatch) {
-      return res.status(401).json({ error: 'Current password is incorrect' });
+      return res.status(400).json({ error: 'Current password is incorrect' })
     }
 
     // Update password
-    user.password = newPassword;
-    user.passwordChangedAt = new Date();
-    await user.save();
+    user.password = newPassword
+    user.passwordChangedAt = new Date()
+    await user.save()
 
     res.json({
-      message: 'Password changed successfully'
-    });
+      message: 'Password changed successfully',
+    })
   } catch (error) {
-    console.error('Change password error:', error);
-    res.status(500).json({ error: 'Failed to change password' });
+    res.status(500).json({ error: 'Failed to change password' })
   }
-});
+})
 
-/**
- * GET /api/users/sessions
- * Get active sessions (simplified - returns current session info)
- */
-router.get('/sessions', auth, async (req, res) => {
-  try {
-    const user = await User.findById(req.userId);
-
-    if (!user) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-
-    // For now, return current session info
-    // In a production app, you'd track sessions in a separate collection
-    const sessions = [
-      {
-        id: '1',
-        device: 'Current Device',
-        browser: req.headers['user-agent'] || 'Unknown',
-        ip: req.ip || req.connection.remoteAddress || 'Unknown',
-        lastActive: new Date(),
-        current: true
-      }
-    ];
-
-    res.json({
-      sessions,
-      total: sessions.length
-    });
-  } catch (error) {
-    console.error('Get sessions error:', error);
-    res.status(500).json({ error: 'Failed to get sessions' });
-  }
-});
-
-/**
- * DELETE /api/users/sessions/:sessionId
- * Revoke a session (logout from specific device)
- */
-router.delete('/sessions/:sessionId', auth, async (req, res) => {
-  try {
-    const { sessionId } = req.params;
-
-    // For now, just return success
-    // In production, you'd invalidate the specific session token
-    res.json({
-      message: 'Session revoked successfully'
-    });
-  } catch (error) {
-    console.error('Revoke session error:', error);
-    res.status(500).json({ error: 'Failed to revoke session' });
-  }
-});
-
-export default router;
+router.get('/sessions', auth, (req, res) =>
+  res.json({ sessions: [{ id: 'current', current: true, browser: req.get('user-agent') }], total: 1 }),
+)
+router.delete('/sessions/:sessionId', auth, (_req, res) =>
+  res.status(409).json({ error: 'Use sign out on this device. Remote revocation unavailable.' }),
+)
+export default router

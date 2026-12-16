@@ -1,4 +1,4 @@
-import mongoose from 'mongoose';
+import mongoose from 'mongoose'
 
 const incomeSchema = new mongoose.Schema(
   {
@@ -12,17 +12,23 @@ const incomeSchema = new mongoose.Schema(
     source: {
       type: String,
       required: true,
-      enum: ['Salary', 'Freelance', 'Investment', 'Business', 'Gift', 'Bonus', 'Rental', 'Other'],
       index: true,
     },
+    operationId: { type: String, select: false },
+    digest: { type: String, select: false },
     amount: { type: Number, required: true, min: 0 },
     description: { type: String, trim: true, default: '' },
     isRecurring: { type: Boolean, default: false },
   },
-  { timestamps: true }
-);
+  { timestamps: true, optimisticConcurrency: true },
+)
 
-incomeSchema.index({ userId: 1, date: -1 });
-incomeSchema.index({ userId: 1, source: 1 });
+incomeSchema.index({ userId: 1, date: -1 })
+incomeSchema.index({ userId: 1, source: 1 })
 
-export default mongoose.model('Income', incomeSchema);
+incomeSchema.index(
+  { userId: 1, operationId: 1 },
+  { unique: true, partialFilterExpression: { operationId: { $type: 'string' } } },
+)
+incomeSchema.index({ userId: 1, date: -1, createdAt: -1, _id: -1 })
+export default mongoose.model('Income', incomeSchema)

@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app'
-import { 
-  getAuth, 
+import {
+  getAuth,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signOut,
@@ -11,17 +11,17 @@ import {
   getRedirectResult,
   updateProfile,
   setPersistence,
-  browserLocalPersistence
+  browserLocalPersistence,
 } from 'firebase/auth'
 
 // Firebase configuration
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "your-api-key",
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || "your-project.firebaseapp.com",
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || "your-project-id",
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || "your-project.appspot.com",
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || "your-sender-id",
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || "your-app-id"
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'your-api-key',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'your-project.firebaseapp.com',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'your-project-id',
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'your-project.appspot.com',
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || 'your-sender-id',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || 'your-app-id',
 }
 
 // Initialize Firebase
@@ -31,14 +31,14 @@ const app = initializeApp(firebaseConfig)
 export const auth = getAuth(app)
 
 // Set persistence to LOCAL (survives browser restarts)
-setPersistence(auth, browserLocalPersistence).catch((error) => {
-  console.error('Firebase persistence error:', error)
+setPersistence(auth, browserLocalPersistence).catch(() => {
+  console.warn('Firebase persistence unavailable')
 })
 
 // Google Auth Provider
 export const googleProvider = new GoogleAuthProvider()
 googleProvider.setCustomParameters({
-  prompt: 'select_account'
+  prompt: 'select_account',
 })
 
 // Helper function to convert Firebase errors to user-friendly messages
@@ -57,9 +57,9 @@ const getFirebaseErrorMessage = (errorCode) => {
     'auth/popup-blocked': 'Popup was blocked by your browser',
     'auth/popup-closed-by-user': 'Sign-in popup was closed',
     'auth/cancelled-popup-request': 'Sign-in was cancelled',
-    'auth/account-exists-with-different-credential': 'An account already exists with this email'
+    'auth/account-exists-with-different-credential': 'An account already exists with this email',
   }
-  
+
   return errorMessages[errorCode] || 'Authentication failed. Please try again'
 }
 
@@ -69,22 +69,22 @@ export const firebaseAuth = {
   register: async (email, password, fullName) => {
     try {
       const userCredential = await createUserWithEmailAndPassword(auth, email, password)
-      
+
       // Update profile with display name
       if (fullName) {
         await updateProfile(userCredential.user, {
-          displayName: fullName
+          displayName: fullName,
         })
       }
-      
+
       return {
         user: {
           uid: userCredential.user.uid,
           email: userCredential.user.email,
           fullName: userCredential.user.displayName || fullName,
-          emailVerified: userCredential.user.emailVerified
+          emailVerified: userCredential.user.emailVerified,
         },
-        token: await userCredential.user.getIdToken()
+        token: await userCredential.user.getIdToken(),
       }
     } catch (error) {
       const message = getFirebaseErrorMessage(error.code)
@@ -96,15 +96,15 @@ export const firebaseAuth = {
   login: async (email, password) => {
     try {
       const userCredential = await signInWithEmailAndPassword(auth, email, password)
-      
+
       return {
         user: {
           uid: userCredential.user.uid,
           email: userCredential.user.email,
           fullName: userCredential.user.displayName,
-          emailVerified: userCredential.user.emailVerified
+          emailVerified: userCredential.user.emailVerified,
         },
-        token: await userCredential.user.getIdToken()
+        token: await userCredential.user.getIdToken(),
       }
     } catch (error) {
       const message = getFirebaseErrorMessage(error.code)
@@ -117,16 +117,16 @@ export const firebaseAuth = {
     try {
       // Try popup first
       const result = await signInWithPopup(auth, googleProvider)
-      
+
       return {
         user: {
           uid: result.user.uid,
           email: result.user.email,
           fullName: result.user.displayName,
           picture: result.user.photoURL,
-          emailVerified: result.user.emailVerified
+          emailVerified: result.user.emailVerified,
         },
-        token: await result.user.getIdToken()
+        token: await result.user.getIdToken(),
       }
     } catch (error) {
       // If popup is blocked, use redirect
@@ -151,14 +151,14 @@ export const firebaseAuth = {
             email: result.user.email,
             fullName: result.user.displayName,
             picture: result.user.photoURL,
-            emailVerified: result.user.emailVerified
+            emailVerified: result.user.emailVerified,
           },
-          token: await result.user.getIdToken()
+          token: await result.user.getIdToken(),
         }
       }
       return null
     } catch (error) {
-      console.error('Redirect result error:', error)
+      console.warn('Provider sign-in could not be completed')
       return null
     }
   },
@@ -189,7 +189,7 @@ export const firebaseAuth = {
       return await user.getIdToken()
     }
     return null
-  }
+  },
 }
 
 export default app

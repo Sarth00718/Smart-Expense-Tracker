@@ -1,4 +1,4 @@
-import mongoose from 'mongoose';
+import mongoose from 'mongoose'
 
 const messageSchema = new mongoose.Schema({
   role: { type: String, enum: ['user', 'assistant'], required: true },
@@ -9,7 +9,7 @@ const messageSchema = new mongoose.Schema({
     enum: ['groq', 'fallback', 'rule-based'],
     default: 'fallback',
   },
-});
+})
 
 const chatHistorySchema = new mongoose.Schema(
   {
@@ -25,17 +25,17 @@ const chatHistorySchema = new mongoose.Schema(
     lastMessageAt: { type: Date, default: Date.now },
     isActive: { type: Boolean, default: true },
   },
-  { timestamps: true }
-);
+  { timestamps: true },
+)
 
-chatHistorySchema.index({ userId: 1, lastMessageAt: -1 });
-chatHistorySchema.index({ userId: 1, conversationId: 1 });
+chatHistorySchema.index({ userId: 1, lastMessageAt: -1 })
+chatHistorySchema.index({ userId: 1, conversationId: 1 })
 
 chatHistorySchema.pre('save', function (next) {
   if (this.messages && this.messages.length > 0) {
-    this.lastMessageAt = this.messages[this.messages.length - 1].timestamp;
+    this.lastMessageAt = this.messages[this.messages.length - 1].timestamp
   }
-  next();
-});
+  next()
+})
 
-export default mongoose.model('ChatHistory', chatHistorySchema);
+export default mongoose.model('ChatHistory', chatHistorySchema)

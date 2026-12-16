@@ -6,13 +6,13 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       includeAssets: ['favicon.svg', 'icons/*.png'],
       manifest: {
         name: 'Smart Expense Tracker',
         short_name: 'ExpenseTracker',
         description: 'Track and analyze your expenses with AI-powered insights.',
-        theme_color: '#5B5FED',
+        theme_color: '#087566',
         background_color: '#0f172a',
         display: 'standalone',
         orientation: 'portrait',

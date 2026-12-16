@@ -1,7 +1,7 @@
-import rateLimit from 'express-rate-limit';
-import { config } from '../config/env.js';
+import rateLimit from 'express-rate-limit'
+import { config } from '../config/env.js'
 
-const isDev = config.nodeEnv === 'development';
+const isDev = config.nodeEnv === 'development'
 
 // Auth routes limiter
 export const authLimiter = rateLimit({
@@ -12,7 +12,7 @@ export const authLimiter = rateLimit({
   legacyHeaders: false,
   skipSuccessfulRequests: true,
   skip: () => isDev,
-});
+})
 
 // AI routes limiter
 export const aiLimiter = rateLimit({
@@ -22,7 +22,7 @@ export const aiLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: () => isDev,
-});
+})
 
 // General API limiter
 export const apiLimiter = rateLimit({
@@ -32,4 +32,4 @@ export const apiLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: () => isDev,
-});
+})

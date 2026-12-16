@@ -18,9 +18,6 @@ server/.env
 !.env.example
 !client/.env.example
 !server/.env.example
-!.env.development
-!client/.env.development
-!server/.env.development
 
 # Build outputs
 client/dist/
@@ -93,3 +90,8 @@ receipts/
 # Lock files (optional - uncomment if needed)
 # yarn.lock
 # pnpm-lock.yaml
+
+.env.*
+!.env.example
+*.traineddata
+tests/output/

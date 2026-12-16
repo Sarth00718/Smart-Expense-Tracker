@@ -1,11 +1,14 @@
-import express from 'express';
-const router = express.Router();
-import auth from '../middleware/auth.js';
-import { apiLimiter } from '../middleware/rateLimiter.js';
-import SavedFilter from '../models/SavedFilter.js';
-import Expense from '../models/Expense.js';
+import { dates, today, period, plus } from '../services/finance.js'
+import { escapeRegex } from '../utils/securityUtils.js'
+import { centSum } from '../services/ledger.js'
+import express from 'express'
+const router = express.Router()
+import auth from '../middleware/auth.js'
+import { apiLimiter } from '../middleware/rateLimiter.js'
+import SavedFilter from '../models/SavedFilter.js'
+import Expense from '../models/Expense.js'
 
-router.use(apiLimiter);
+router.use(apiLimiter)
 
 /**
  * GET /api/filters
@@ -13,13 +16,12 @@ router.use(apiLimiter);
  */
 router.get('/', auth, async (req, res) => {
   try {
-    const filters = await SavedFilter.find({ userId: req.userId }).sort({ createdAt: -1 });
-    res.json(filters);
+    const filters = await SavedFilter.find({ userId: req.userId }).sort({ createdAt: -1 })
+    res.json(filters)
   } catch (error) {
-    console.error('Get filters error:', error);
-    res.status(500).json({ error: 'Failed to fetch filters' });
+    res.status(500).json({ error: 'Failed to fetch filters' })
   }
-});
+})
 
 /**
  * POST /api/filters
@@ -27,40 +29,35 @@ router.get('/', auth, async (req, res) => {
  */
 router.post('/', auth, async (req, res) => {
   try {
-    const { name, filters, isDefault } = req.body;
+    const { name, filters, isDefault } = req.body
 
-    if (!name) {
-      return res.status(400).json({ error: 'Filter name is required' });
+    if (typeof name !== 'string' || !name.trim() || name.length > 80) {
+      return res.status(400).json({ error: 'Filter name is required' })
     }
 
     // If setting as default, unset other defaults
     if (isDefault) {
-      await SavedFilter.updateMany(
-        { userId: req.userId },
-        { isDefault: false }
-      );
+      await SavedFilter.updateMany({ userId: req.userId }, { isDefault: false })
     }
 
     const savedFilter = new SavedFilter({
       userId: req.userId,
       name,
       filters,
-      isDefault
-    });
+      isDefault,
+    })
 
-    await savedFilter.save();
+    await savedFilter.save()
 
-    res.status(201).json(savedFilter);
+    res.status(201).json(savedFilter)
   } catch (error) {
-    console.error('Create filter error:', error);
-    
     if (error.code === 11000) {
-      return res.status(400).json({ error: 'Filter with this name already exists' });
+      return res.status(400).json({ error: 'Filter with this name already exists' })
     }
-    
-    res.status(500).json({ error: 'Failed to create filter' });
+
+    res.status(500).json({ error: 'Failed to create filter' })
   }
-});
+})
 
 /**
  * PUT /api/filters/:id
@@ -68,37 +65,36 @@ router.post('/', auth, async (req, res) => {
  */
 router.put('/:id', auth, async (req, res) => {
   try {
-    const { name, filters, isDefault } = req.body;
+    const { name, filters, isDefault } = req.body
 
     const savedFilter = await SavedFilter.findOne({
       _id: req.params.id,
-      userId: req.userId
-    });
+      userId: req.userId,
+    })
 
     if (!savedFilter) {
-      return res.status(404).json({ error: 'Filter not found' });
+      return res.status(404).json({ error: 'Filter not found' })
     }
 
     // If setting as default, unset other defaults
     if (isDefault && !savedFilter.isDefault) {
       await SavedFilter.updateMany(
         { userId: req.userId, _id: { $ne: req.params.id } },
-        { isDefault: false }
-      );
+        { isDefault: false },
+      )
     }
 
-    savedFilter.name = name || savedFilter.name;
-    savedFilter.filters = filters || savedFilter.filters;
-    savedFilter.isDefault = isDefault !== undefined ? isDefault : savedFilter.isDefault;
+    savedFilter.name = name || savedFilter.name
+    savedFilter.filters = filters || savedFilter.filters
+    savedFilter.isDefault = isDefault !== undefined ? isDefault : savedFilter.isDefault
 
-    await savedFilter.save();
+    await savedFilter.save()
 
-    res.json(savedFilter);
+    res.json(savedFilter)
   } catch (error) {
-    console.error('Update filter error:', error);
-    res.status(500).json({ error: 'Failed to update filter' });
+    res.status(500).json({ error: 'Failed to update filter' })
   }
-});
+})
 
 /**
  * DELETE /api/filters/:id
@@ -108,19 +104,18 @@ router.delete('/:id', auth, async (req, res) => {
   try {
     const result = await SavedFilter.deleteOne({
       _id: req.params.id,
-      userId: req.userId
-    });
+      userId: req.userId,
+    })
 
     if (result.deletedCount === 0) {
-      return res.status(404).json({ error: 'Filter not found' });
+      return res.status(404).json({ error: 'Filter not found' })
     }
 
-    res.json({ message: 'Filter deleted successfully' });
+    res.json({ message: 'Filter deleted successfully' })
   } catch (error) {
-    console.error('Delete filter error:', error);
-    res.status(500).json({ error: 'Failed to delete filter' });
+    res.status(500).json({ error: 'Failed to delete filter' })
   }
-});
+})
 
 /**
  * POST /api/filters/search
@@ -136,55 +131,59 @@ router.post('/search', auth, async (req, res) => {
       tags,
       searchText,
       page = 1,
-      limit = 50
-    } = req.body;
+      limit = 50,
+    } = req.body
 
-    // Build query
-    const query = { userId: req.userId };
-
-    // Date range filter
-    if (dateRange) {
-      query.date = {};
-      if (dateRange.start) query.date.$gte = new Date(dateRange.start);
-      if (dateRange.end) query.date.$lte = new Date(dateRange.end);
+    if (
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > 100 ||
+      !Number.isInteger(page) ||
+      page < 1 ||
+      page > 100000 ||
+      [categories, paymentModes, tags].some(
+        (x) => x && (!Array.isArray(x) || x.length > 100 || x.some((t) => typeof t !== 'string')),
+      ) ||
+      (searchText && (typeof searchText !== 'string' || searchText.length > 100))
+    )
+      return res.status(400).json({ error: 'Invalid filters' })
+    const query = {
+      userId: req.userId,
+      ...dates({ startDate: dateRange?.start?.slice(0, 10), endDate: dateRange?.end?.slice(0, 10) }),
     }
-
     // Amount range filter
     if (amountRange) {
-      query.amount = {};
-      if (amountRange.min !== undefined) query.amount.$gte = amountRange.min;
-      if (amountRange.max !== undefined) query.amount.$lte = amountRange.max;
+      query.amount = {}
+      if (amountRange.min !== undefined) query.amount.$gte = amountRange.min
+      if (amountRange.max !== undefined) query.amount.$lte = amountRange.max
     }
 
     // Category filter
     if (categories && categories.length > 0) {
-      query.category = { $in: categories };
+      query.category = { $in: categories }
     }
 
     // Payment mode filter
     if (paymentModes && paymentModes.length > 0) {
-      query.paymentMode = { $in: paymentModes };
+      query.paymentMode = { $in: paymentModes }
     }
 
     // Tags filter
     if (tags && tags.length > 0) {
-      query.tags = { $in: tags };
+      query.tags = { $in: tags }
     }
 
     // Text search
     if (searchText) {
-      query.description = { $regex: searchText, $options: 'i' };
+      query.description = { $regex: escapeRegex(searchText), $options: 'i' }
     }
 
     // Execute query with pagination
-    const skip = (page - 1) * limit;
+    const skip = (page - 1) * limit
     const [expenses, total] = await Promise.all([
-      Expense.find(query)
-        .sort({ date: -1 })
-        .skip(skip)
-        .limit(limit),
-      Expense.countDocuments(query)
-    ]);
+      Expense.find(query).sort({ date: -1, _id: -1 }).skip(skip).limit(limit),
+      Expense.countDocuments(query),
+    ])
 
     // Calculate aggregates
     const aggregates = await Expense.aggregate([
@@ -192,14 +191,14 @@ router.post('/search', auth, async (req, res) => {
       {
         $group: {
           _id: null,
-          totalAmount: { $sum: '$amount' },
+          totalAmount: centSum,
           avgAmount: { $avg: '$amount' },
-          count: { $sum: 1 }
-        }
-      }
-    ]);
+          count: { $sum: 1 },
+        },
+      },
+    ])
 
-    const stats = aggregates[0] || { totalAmount: 0, avgAmount: 0, count: 0 };
+    const stats = aggregates[0] || { totalAmount: 0, avgAmount: 0, count: 0 }
 
     res.json({
       expenses,
@@ -207,102 +206,57 @@ router.post('/search', auth, async (req, res) => {
         page,
         limit,
         total,
-        pages: Math.ceil(total / limit)
+        pages: Math.ceil(total / limit),
       },
       stats: {
-        total: stats.totalAmount,
+        total: stats.totalAmount / 100,
         average: stats.avgAmount,
-        count: stats.count
-      }
-    });
+        count: stats.count,
+      },
+    })
   } catch (error) {
-    console.error('Search error:', error);
-    res.status(500).json({ error: 'Search failed' });
+    res.status(500).json({ error: 'Search failed' })
   }
-});
+})
 
 /**
  * GET /api/filters/quick/:preset
  * Quick filter presets
  */
-router.get('/quick/:preset', auth, async (req, res) => {
+router.get('/quick/:preset', auth, async (req, res, next) => {
   try {
-    const { preset } = req.params;
-    const now = new Date();
-    let dateRange = {};
-
-    switch (preset) {
-      case 'today':
-        dateRange = {
-          start: new Date(now.setHours(0, 0, 0, 0)),
-          end: new Date(now.setHours(23, 59, 59, 999))
-        };
-        break;
-
-      case 'yesterday':
-        const yesterday = new Date(now);
-        yesterday.setDate(yesterday.getDate() - 1);
-        dateRange = {
-          start: new Date(yesterday.setHours(0, 0, 0, 0)),
-          end: new Date(yesterday.setHours(23, 59, 59, 999))
-        };
-        break;
-
-      case 'last7days':
-        dateRange = {
-          start: new Date(now.setDate(now.getDate() - 7)),
-          end: new Date()
-        };
-        break;
-
-      case 'last30days':
-        dateRange = {
-          start: new Date(now.setDate(now.getDate() - 30)),
-          end: new Date()
-        };
-        break;
-
-      case 'thisMonth':
-        dateRange = {
-          start: new Date(now.getFullYear(), now.getMonth(), 1),
-          end: new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999)
-        };
-        break;
-
-      case 'lastMonth':
-        dateRange = {
-          start: new Date(now.getFullYear(), now.getMonth() - 1, 1),
-          end: new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999)
-        };
-        break;
-
-      default:
-        return res.status(400).json({ error: 'Invalid preset' });
+    const current = today(),
+      yesterday = plus(current, -1),
+      month = period(),
+      prior = period(plus(month.start, -1).slice(0, 7))
+    const ranges = {
+      today: [current, current],
+      yesterday: [yesterday, yesterday],
+      last7days: [plus(current, -6), current],
+      last30days: [plus(current, -29), current],
+      thisMonth: [month.start, current],
+      lastMonth: [prior.start, prior.end],
     }
-
-    const expenses = await Expense.find({
-      userId: req.userId,
-      date: {
-        $gte: dateRange.start,
-        $lte: dateRange.end
-      }
-    }).sort({ date: -1 });
-
-    const total = expenses.reduce((sum, exp) => sum + exp.amount, 0);
-
+    if (!Object.hasOwn(ranges, req.params.preset))
+      return res.status(400).json({ error: 'Invalid preset' })
+    const [startDate, endDate] = ranges[req.params.preset]
+    const match = { userId: req.userId, ...dates({ startDate, endDate }) }
+    const [expenses, [summary]] = await Promise.all([
+      Expense.find(match).sort({ date: -1, _id: -1 }).limit(500),
+      Expense.aggregate([
+        { $match: match },
+        { $group: { _id: null, total: centSum, count: { $sum: 1 } } },
+      ]),
+    ])
+    const count = summary?.count || 0,
+      total = (summary?.total || 0) / 100
     res.json({
       expenses,
-      stats: {
-        total,
-        count: expenses.length,
-        average: expenses.length > 0 ? total / expenses.length : 0
-      },
-      dateRange
-    });
-  } catch (error) {
-    console.error('Quick filter error:', error);
-    res.status(500).json({ error: 'Failed to apply quick filter' });
+      stats: { total, count, average: count ? total / count : 0 },
+      dateRange: { start: startDate, end: endDate },
+    })
+  } catch (err) {
+    next(err)
   }
-});
-
-export default router;
+})
+export default router

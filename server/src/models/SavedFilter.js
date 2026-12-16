@@ -1,4 +1,4 @@
-import mongoose from 'mongoose';
+import mongoose from 'mongoose'
 
 const savedFilterSchema = new mongoose.Schema(
   {
@@ -16,12 +16,14 @@ const savedFilterSchema = new mongoose.Schema(
       paymentModes: [{ type: String }],
       tags: [{ type: String }],
       searchText: String,
+      view: { type: String, maxlength: 1500 },
+      kind: String,
     },
     isDefault: { type: Boolean, default: false },
   },
-  { timestamps: true }
-);
+  { timestamps: true },
+)
 
-savedFilterSchema.index({ userId: 1, name: 1 }, { unique: true });
+savedFilterSchema.index({ userId: 1, name: 1 }, { unique: true })
 
-export default mongoose.model('SavedFilter', savedFilterSchema);
+export default mongoose.model('SavedFilter', savedFilterSchema)

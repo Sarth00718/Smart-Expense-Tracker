@@ -1,99 +1,96 @@
-import Goal from '../models/Goal.js';
-
-export const getAllGoals = async (req, res) => {
-  try {
-    const goals = await Goal.find({ userId: req.userId }).sort({ createdAt: -1 });
-    const result = goals.map((goal) => {
-      const percentage = goal.targetAmount > 0 ? (goal.currentAmount / goal.targetAmount) * 100 : 0;
-      let daysLeft = null, neededPerDay = 0;
-      if (goal.deadline) {
-        daysLeft = Math.max(0, Math.ceil((new Date(goal.deadline) - new Date()) / (1000 * 60 * 60 * 24)));
-        if (daysLeft > 0 && goal.currentAmount < goal.targetAmount) {
-          neededPerDay = (goal.targetAmount - goal.currentAmount) / daysLeft;
-        }
-      }
-      return {
-        id: goal._id,
-        name: goal.name,
-        target: goal.targetAmount,
-        current: goal.currentAmount,
-        percentage: Math.round(percentage * 10) / 10,
-        daysLeft,
-        neededPerDay: Math.round(neededPerDay * 100) / 100,
-        deadline: goal.deadline,
-      };
-    });
-    res.json({ goals: result });
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to fetch goals' });
+import Goal from '../models/Goal.js'
+import wrap from '../middleware/asyncHandler.js'
+import { check, money, day, stored, today } from '../services/finance.js'
+import { NotFoundError, ConflictError } from '../utils/errors.js'
+function values(b) {
+  const v = {}
+  if (b.name !== undefined) {
+    check(typeof b.name === 'string' && b.name.trim() && b.name.length <= 80, 'Enter a goal name')
+    v.name = b.name.trim()
   }
-};
-
-export const createGoal = async (req, res) => {
-  try {
-    const { name, targetAmount, currentAmount, deadline } = req.body;
-    if (!name || !targetAmount) return res.status(400).json({ error: 'Name and target amount are required' });
-    if (targetAmount <= 0) return res.status(400).json({ error: 'Target amount must be positive' });
-
-    const goal = await Goal.create({
-      userId: req.userId,
-      name,
-      targetAmount: parseFloat(targetAmount),
-      currentAmount: parseFloat(currentAmount) || 0,
-      deadline: deadline ? new Date(deadline) : null,
-    });
-    res.status(201).json(goal);
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to add goal' });
+  if (b.targetAmount !== undefined) v.targetAmount = money(b.targetAmount)
+  if (b.currentAmount !== undefined) v.currentAmount = money(b.currentAmount, true)
+  if (b.deadline !== undefined) v.deadline = b.deadline ? new Date(day(b.deadline.slice(0, 10))) : null
+  return v
+}
+export function goalView(g) {
+  const target = stored(g.targetAmount),
+    current = stored(g.currentAmount),
+    remaining = Math.max(0, target - current) / 100
+  const daysLeft = g.deadline
+    ? Math.max(0, Math.ceil((g.deadline - new Date(today())) / 86400000))
+    : null
+  return {
+    id: g._id,
+    name: g.name,
+    deadline: g.deadline,
+    daysLeft,
+    neededPerDay: daysLeft ? Math.ceil((remaining * 100) / daysLeft) / 100 : 0,
+    target: target / 100,
+    current: current / 100,
+    remaining,
+    percentage: target ? Math.round((current * 1000) / target) / 10 : 0,
+    contributions: g.contributions || [],
+    updatedAt: g.updatedAt,
   }
-};
-
-export const updateGoal = async (req, res) => {
-  try {
-    const { currentAmount, name, targetAmount, deadline } = req.body;
-    const goal = await Goal.findOne({ _id: req.params.id, userId: req.userId });
-    if (!goal) return res.status(404).json({ error: 'Goal not found' });
-
-    if (currentAmount !== undefined) goal.currentAmount = parseFloat(currentAmount);
-    if (name) goal.name = name;
-    if (targetAmount) goal.targetAmount = parseFloat(targetAmount);
-    if (deadline !== undefined) goal.deadline = deadline ? new Date(deadline) : null;
-
-    await goal.save();
-    res.json(goal);
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to update goal' });
-  }
-};
-
-export const deleteGoal = async (req, res) => {
-  try {
-    const goal = await Goal.findOneAndDelete({ _id: req.params.id, userId: req.userId });
-    if (!goal) return res.status(404).json({ error: 'Goal not found' });
-    res.json({ message: 'Goal deleted successfully' });
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to delete goal' });
-  }
-};
-
-export const getStats = async (req, res) => {
-  try {
-    const goals = await Goal.find({ userId: req.userId });
-    const totalGoals = goals.length;
-    const completedGoals = goals.filter((g) => g.currentAmount >= g.targetAmount).length;
-    const totalTarget = goals.reduce((s, g) => s + g.targetAmount, 0);
-    const totalCurrent = goals.reduce((s, g) => s + g.currentAmount, 0);
-    const overallPercentage = totalTarget > 0 ? (totalCurrent / totalTarget) * 100 : 0;
-
-    res.json({
-      total_goals: totalGoals,
-      completed_goals: completedGoals,
-      total_target: Math.round(totalTarget * 100) / 100,
-      total_current: Math.round(totalCurrent * 100) / 100,
-      overall_percentage: Math.round(overallPercentage * 10) / 10,
-      remaining_amount: Math.round((totalTarget - totalCurrent) * 100) / 100,
-    });
-  } catch (error) {
-    res.json({ total_goals: 0, completed_goals: 0, total_target: 0, total_current: 0, overall_percentage: 0, remaining_amount: 0 });
-  }
-};
+}
+const all = async (req) =>
+  (await Goal.find({ userId: req.userId }).sort({ createdAt: -1 }).lean()).map(goalView)
+export const getAllGoals = wrap(async (req, res) => res.json({ goals: await all(req) }))
+export const createGoal = wrap(async (req, res) =>
+  res.status(201).json(await Goal.create({ userId: req.userId, ...values(req.body) })),
+)
+const find = (req) => ({ _id: req.params.id, userId: req.userId })
+export const updateGoal = wrap(async (req, res) => {
+  const g = await Goal.findOne(find(req))
+  if (!g) throw new NotFoundError()
+  if (req.body.updatedAt && g.updatedAt.toISOString() !== req.body.updatedAt)
+    throw new ConflictError('Goal changed. Refresh and try again.')
+  if (req.body.currentAmount !== undefined && g.contributions.length)
+    check(req.body.updatedAt, 'Refresh this goal before changing the balance')
+  Object.assign(g, values(req.body))
+  res.json(await g.save())
+})
+export const contribute = wrap(async (req, res) => {
+  const amount = money(req.body.amount)
+  const goal = await Goal.findOneAndUpdate(
+    find(req),
+    [
+      {
+        $set: {
+          currentAmount: {
+            $divide: [
+              { $add: [{ $round: [{ $multiply: ['$currentAmount', 100] }, 0] }, stored(amount)] },
+              100,
+            ],
+          },
+          contributions: {
+            $concatArrays: [{ $ifNull: ['$contributions', []] }, [{ amount, date: new Date() }]],
+          },
+          __v: { $add: [{ $ifNull: ['$__v', 0] }, 1] },
+        },
+      },
+    ],
+    { new: true },
+  )
+  if (!goal) throw new NotFoundError()
+  res.json(goalView(goal))
+})
+export const deleteGoal = wrap(async (req, res) => {
+  if (!(await Goal.findOneAndDelete(find(req)))) throw new NotFoundError()
+  res.json({ message: 'Goal deleted' })
+})
+export const getStats = wrap(async (req, res) => {
+  const rows = await all(req),
+    sum = (f) => rows.reduce((a, r) => a + stored(r[f]), 0) / 100
+  const target = sum('target'),
+    current = sum('current')
+  res.json({
+    total_goals: rows.length,
+    completed_goals: rows.filter((g) => !g.remaining).length,
+    total_target: target,
+    total_current: current,
+    remaining_amount: sum('remaining'),
+    overall_percentage: target ? Math.round((current * 100) / target) : 0,
+  })
+})
