@@ -73,13 +73,13 @@ export default function Entry({ kind: initial, item, mode, close }) {
         ...(kind === 'income'
           ? { source }
           : {
-              category,
-              paymentMode,
-              tags: tags
-                .split(',')
-                .map((t) => t.trim())
-                .filter(Boolean),
-            }),
+            category,
+            paymentMode,
+            tags: tags
+              .split(',')
+              .map((t) => t.trim())
+              .filter(Boolean),
+          }),
       }
       const path = kind === 'expense' ? '/expenses' : '/income'
       let message = 'Updated'
@@ -254,8 +254,8 @@ export default function Entry({ kind: initial, item, mode, close }) {
         {busy
           ? 'Processing…'
           : (item._id ? 'Update ' : 'Save ') +
-            kind +
-            (+draft.amount > 0 ? ' · ' + inr(+draft.amount) : '')}
+          kind +
+          (+draft.amount > 0 ? ' · ' + inr(+draft.amount) : '')}
       </button>
     </form>
   )

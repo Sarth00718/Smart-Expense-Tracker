@@ -519,10 +519,10 @@ export default function Home({ analytics }) {
           p
             ? p.days
               ? '1–' +
-                p.days +
-                ' ' +
-                monthName(month) +
-                (p.through < p.end ? ' · Month to date' : ' · Full month')
+              p.days +
+              ' ' +
+              monthName(month) +
+              (p.through < p.end ? ' · Month to date' : ' · Full month')
               : ''
             : monthName(month)
         }
